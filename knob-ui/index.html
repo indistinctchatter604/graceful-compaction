@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>precompact — knob playground</title>
+<style>
+  :root { color-scheme: dark; --bg:#101418; --card:#171d24; --fg:#dbe4ec; --dim:#8a97a6; --acc:#5ec8a0; --warn:#e0b35c; --bad:#e07070; }
+  body { font: 14px/1.5 ui-monospace, monospace; background:var(--bg); color:var(--fg); margin:0; padding:24px; }
+  h1 { font-size:16px; margin:0 0 4px } p.sub { color:var(--dim); margin:0 0 18px }
+  .grid { display:grid; grid-template-columns: 340px 1fr; gap:18px; max-width:1000px }
+  .card { background:var(--card); border-radius:10px; padding:14px 16px }
+  label { display:block; color:var(--dim); margin:10px 0 2px; font-size:12px }
+  input[type=range]{ width:100% } .row{display:flex; gap:10px} .row>div{flex:1}
+  input[type=number], textarea, select { width:100%; box-sizing:border-box; background:#0c1015; color:var(--fg); border:1px solid #2a3440; border-radius:6px; padding:6px }
+  textarea{ height:74px }
+  button { background:var(--acc); color:#08110c; border:0; border-radius:6px; padding:6px 10px; cursor:pointer; margin-top:8px }
+  button.ghost { background:#2a3440; color:var(--fg) }
+  .stat { display:flex; justify-content:space-between; border-bottom:1px dashed #2a3440; padding:4px 0 }
+  .stat b { font-weight:600 }
+  .bar { position:relative; height:18px; background:#0c1015; border-radius:9px; margin:12px 0; overflow:hidden }
+  .bar .ctx { position:absolute; inset:0 auto 0 0; background:#3f6f8f }
+  .bar .proj { position:absolute; top:0; bottom:0; width:2px; background:var(--warn) }
+  .bar .win { position:absolute; top:0; bottom:0; width:2px; background:var(--bad) }
+  .verdict { font-weight:700 } .fire{color:var(--bad)} .calm{color:var(--acc)}
+  pre { background:#0c1015; border-radius:6px; padding:10px; white-space:pre-wrap; font-size:12px }
+  .dim{color:var(--dim)}
+</style>
+</head>
+<body>
+<h1>precompact knob playground</h1>
+<p class="sub">The algorithm is fixed; you are only feeling for dials. Paste a real context series (prompt tokens per turn, oldest→newest) or use the demo, move the dials, copy the config. Serve with <code>python3 -m http.server 8777</code> from the repo root, open <code>/knob-ui/</code>.</p>
+<div class="grid">
+  <div class="card">
+    <label>buffer mode
+      <select id="bmode"><option value="tokens">tokens</option><option value="percent">percent of window</option></select>
+    </label>
+    <div class="row">
+      <div><label>buffer (tokens)</label><input type="number" id="buffer" value="4096"></div>
+      <div><label>buffer % </label><input type="number" id="bpct" value="2" step="0.5"></div>
+    </div>
+    <label>volatility (σ multiplier): <b id="volx">1.0</b>
+      <input type="range" id="vol" min="0" max="5" step="0.1" value="1">
+    </label>
+    <label>lookahead (turns ahead you get warned): <b id="loox">1.0</b>
+      <input type="range" id="loo" min="0" max="5" step="0.25" value="1">
+    </label>
+    <label>horizon (turns feeding avg/σ)
+      <select id="hor"><option>3</option><option selected>5</option><option>8</option><option>12</option></select>
+    </label>
+    <div class="row">
+      <div><label>model context limit</label><input type="number" id="limit" value="262144" step="1024"></div>
+      <div><label>window margin</label><input type="number" id="margin" value="16384" step="1024"></div>
+    </div>
+    <label>context series — prompt tokens per assistant turn</label>
+    <textarea id="series">9500, 24000, 31000, 39000, 41000, 58000, 62000, 90000, 97000, 118000</textarea>
+    <div class="row">
+      <button class="ghost" id="demo">demo session</button>
+      <button class="ghost" id="demo2">demo (spiky)</button>
+    </div>
+  </div>
+  <div class="card">
+    <div id="stats"></div>
+    <div class="bar"><div class="ctx" id="barctx"></div><div class="proj" id="barproj"></div><div class="win" id="barwin"></div></div>
+    <div class="verdict" id="verdict"></div>
+    <label class="dim">copy into your harness:</label>
+    <pre id="out"></pre>
+    <button id="copy">copy JSON config</button>
+  </div>
+</div>
+<script type="module">
+import { resolveConfig, projection, usableWindow } from "../math.js";
+const $ = id => document.getElementById(id);
+const demo = [9500, 24000, 31000, 39000, 41000, 58000, 62000, 90000, 97000, 118000];
+const spiky = [9500, 60000, 66000, 68000, 150000, 155000, 160000, 225000, 230000, 244000];
+function cfg() {
+  return resolveConfig({
+    buffer: +$("buffer").value, buffer_mode: $("bmode").value, buffer_percent: +$("bpct").value,
+    volatility: +$("vol").value, lookahead: +$("loo").value, horizon_turns: +$("hor").value,
+    window_margin: +$("margin").value,
+  });
+}
+function render() {
+  const c = cfg();
+  $("volx").textContent = c.volatility.toFixed(1); $("loox").textContent = c.lookahead.toFixed(2);
+  const series = $("series").value.split(/[\s,]+/).map(Number).filter(n => n > 0);
+  const win = usableWindow("", +$("limit").value, c);
+  const p = projection(series, c, win);
+  if (!p.ready) { $("stats").innerHTML = '<span class="dim">series shorter than horizon+1 turns — not enough history to project.</span>'; return; }
+  const turns = p.growth > 0 ? Math.max(0, (win - p.buffer - p.cur) / p.growth) : Infinity;
+  const fire = p.proj >= win;
+  $("stats").innerHTML = [
+    ["current ctx", p.cur], ["avg growth/turn", Math.round(p.avg)], ["σ (volatility)", Math.round(p.sd)],
+    ["growth = avg + vol×σ", Math.round(p.growth)], ["buffer", p.buffer],
+    ["projection", p.proj], ["usable window", win],
+    ["turns of runway left", turns === Infinity ? "∞" : turns.toFixed(1)],
+  ].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${typeof v==="number"?v.toLocaleString():v}</b></div>`).join("");
+  const scale = Math.max(p.proj, win) * 1.05;
+  $("barctx").style.width = (p.cur / scale * 100) + "%";
+  $("barproj").style.left = (p.proj / scale * 100) + "%";
+  $("barwin").style.left = (win / scale * 100) + "%";
+  $("verdict").innerHTML = fire ? '<span class="fire">WOULD FIRE at next idle — agent gets steered to hand off + compact now</span>'
+    : `<span class="calm">calm — fire triggers when ctx passes ~${(win - p.buffer - c.lookahead*p.growth).toLocaleString()}</span>`;
+  $("out").textContent = JSON.stringify({
+    buffer: c.buffer, buffer_mode: c.buffer_mode, buffer_percent: c.buffer_percent,
+    volatility: c.volatility, lookahead: c.lookahead, horizon_turns: c.horizon_turns,
+    window_margin: c.window_margin,
+  }, null, 2) + "\n\n# or in chat:\n/precompact set buffer=" + c.buffer + " buffer_mode=" + c.buffer_mode
+    + " volatility=" + c.volatility + " lookahead=" + c.lookahead;
+}
+$("demo").onclick = () => { $("series").value = demo.join(", "); render(); };
+$("demo2").onclick = () => { $("series").value = spiky.join(", "); render(); };
+document.querySelectorAll("input,select,textarea").forEach(el => el.addEventListener("input", render));
+$("copy").onclick = () => navigator.clipboard.writeText($("out").textContent);
+render();
+</script>
+</body>
+</html>

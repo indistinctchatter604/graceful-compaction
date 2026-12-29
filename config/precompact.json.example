@@ -1,0 +1,17 @@
+{
+  "buffer": 4096,
+  "buffer_mode": "tokens",
+  "buffer_percent": 2,
+  "volatility": 1.0,
+  "lookahead": 1.0,
+  "min_ctx": 8000,
+  "horizon_turns": 5,
+  "window_margin": 16384,
+  "window_overrides": {
+    "qwen3.8-flash-next-iq3_s": 245760,
+    "qwen4-35b-a3b-gsq-rco-iq3_s": 114688
+  },
+  "default_window": 245760,
+  "rearm_hours": 10,
+  "enabled": true
+}
