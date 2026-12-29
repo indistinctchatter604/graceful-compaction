@@ -1,12 +1,12 @@
 ---
-name: precompact-calibrate
-description: Find the values the precompact algorithm needs on YOUR harness and
+name: graceful-compaction-calibrate
+description: Find the values the graceful-compaction algorithm needs on YOUR harness and
   wire them into the config — context limit, usable window, per-turn token
   series source, and the compaction trigger. Guided manual integration; every
   value discovered, none assumed.
 ---
 
-# Precompact Calibrate — teach the algorithm about your harness
+# Graceful-Compaction Calibrate — teach the algorithm about your harness
 
 The algorithm is fixed (`math.js`): `proj = cur + lookahead × (avg + volatility × σ) + buffer`,
 fire when `proj >= window`. Everything harness-specific is an INPUT you must
@@ -41,7 +41,7 @@ find. This skill is the hunt. Record every value with where you found it
    timer. Prefer turn-boundary events (never mid-turn).
 
 ## Wiring rules
-- Put discovered values in the config (see `config/precompact.json.example`),
+- Put discovered values in the config (see `config/graceful-compaction.json.example`),
   never in code. Use `window_overrides["<modelID>"]` per model — limits vary.
 - Dry-run before trusting: replay each value set against your last few real
   sessions — at what point WOULD it have fired? It should fire with 1-3 turns
@@ -65,6 +65,6 @@ install the same way the OpenCode column was confirmed (route list / config
 dump / doc page + one real observation), and date the confirmation.
 
 ## Deliverable
-A filled `precompact.json` + a short `INTEGRATION.md` in your project listing
+A filled `graceful-compaction.json` + a short `INTEGRATION.md` in your project listing
 the five values, where each was found (command/file/date), the dry-run
 result, and the known degradation modes. That file is your undo map.

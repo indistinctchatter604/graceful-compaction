@@ -1,4 +1,4 @@
-// opencode-precompact — pure projection math + config resolution.
+// graceful-compaction — pure projection math + config resolution.
 // Unit-tested with `node --test` (no deps). The plugin (server.ts) is a thin
 // shell over these functions; tune the numbers, not the code.
 

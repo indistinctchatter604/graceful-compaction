@@ -1,117 +1,148 @@
-# opencode-precompact
+# graceful-compaction
 
-Turn compaction from an ambush into a decision.
+Proactive, graceful context compaction for agent harnesses — an outside-the-context
+watchdog that tells your agent *when* to compact, without ever compacting for it.
 
-Auto-compaction fires mid-turn when the context window is already full: the
-summarizer sees an arbitrary transcript point and the agent wakes up with a
-lossy summary of a boundary it never chose. This project predicts the wall
-early, at a **turn boundary**, and steers the agent to prepare — write a
-handoff first, then compact *on purpose*. It never compacts anything itself.
+Today this repo ships an **OpenCode** plugin on a harness-agnostic core.
+Other harnesses (Claude Code, Codex, …) are planned — see [Roadmap](#roadmap-other-harnesses).
+
+## What it is for
+
+LLM coding agents compact their conversation when the context window fills.
+Most harnesses do it late and involuntarily: an automatic compaction fires
+mid-task and summarizes whatever happens to be in flight. Summarization is
+lossy, and what it tends to eat is exactly what you needed: decisions made in
+the middle of the session, file paths, measurements, "!! this is load-bearing"
+facts. Instruction files survive because they are re-injected; chat-only facts
+do not. And compacting twice (a summary of a summary) compounds the loss.
+
+graceful-compaction does not replace your harness's compactor. It watches a
+session's token growth from outside the context, and while there is still
+headroom it injects **one** steering prompt inviting the agent to:
+
+1. bank every load-bearing fact/decision to its durable home (docs, ledger, journal),
+2. write a one-time onboarding handoff for the post-compaction agent,
+3. self-trigger compaction at a safe checkpoint (never mid-task),
+4. after compaction, read the handoff once and verify recovery.
+
+The plugin **never** compacts, mutates, or decides anything beyond that single
+injection. The agent stays in charge; your harness stays in charge.
+
+## Why we designed it
+
+- **Observed**: harness auto-compaction fires at bad boundaries (mid-task), and
+  the middle band of a session's context is the most damaged by it — early
+  context survives, recent context survives, the middle does not. Double
+  compaction is worse.
+- **Decision**: compaction should happen at *checkpoint* boundaries — after a
+  commit, a state row, a banked fact — with an explicit handoff first.
+- **The catch**: an agent near the window limit is the least capable one in
+  history of noticing it is near the window limit. So the awareness must live
+  **outside** the context.
+- Hence: pure arithmetic outside (project growth), a polite procedural nudge
+  inside (one prompt), and a skill that defines what "graceful" concretely
+  means (handoff → checkpoint → compact → verify).
+
+Design constraints we held to: never act autonomously; zero token cost for the
+watching (pure math on token counts the harness already reports); live-tunable
+without restarts; fail-safe (measurement errors are swallowed — the watchdog
+must never break the host).
+
+## How it works
+
+At every **session idle event** (a turn boundary — never mid-turn):
+
+1. Read the session's assistant-message token series (`input + cache_read` per
+   turn) and the model's context limit.
+2. Project the next turns:
+   `proj = cur + lookahead × (avg(last-N deltas) + volatility × stdev(deltas)) + buffer`
+   — implemented in `math.js` (pure, dependency-free, tested).
+3. If `proj ≥ usable window` and the rearm condition holds (not fired within
+   `rearm_hours`, or context dropped >50%): inject the steering prompt, once.
+
+Dials (in `~/.config/opencode/graceful-compaction.json`, hot-reloaded, or via
+the `/graceful-compaction set …` chat command):
+
+| dial | meaning |
+|---|---|
+| `buffer` | runway to keep beyond the projection (tokens, or `buffer_mode=percent`) |
+| `volatility` | multiplier on the stdev term (how much you fear spiky turns) |
+| `lookahead` | how many turns of growth to project |
+| `min_ctx` | context floor below which sessions are too young to bother |
+| `rearm_hours` | minimum gap between trigger injections per session |
+| `enabled` | kill switch |
+
+### Repo map
 
 ```
-proj = cur + lookahead × (avg(last N turn deltas) + volatility × σ(last N deltas)) + buffer
-fire when proj >= usable window        (once per compaction cycle)
+plugin/server.ts                     OpenCode plugin shell (~120 lines)
+math.js                              pure projection + config resolution (tested)
+config/graceful-compaction.json.example   the dials
+skills/graceful-compaction-summary.md     agent skill: the handoff procedure the steer invokes
+skills/graceful-compaction-calibrate.md   agent skill: calibrate the dials to your harness
+knob-ui/index.html                   browser playground for the projection math
+test/math.test.js                    node --test, no dependencies
+install.sh / uninstall.sh            OpenCode integration
 ```
 
-## Layout — fixed algorithm, adjusted tweaks, guided integration
+## Install (OpenCode)
 
-```
-math.js                          the algorithm. fixed, pure, unit-tested.
-config/precompact.json.example   the dials. all tuning lives here, live-reload.
-knob-ui/                         tiny playground: feel the dials, copy the config.
-skills/pre-compaction-summary.md agent skill: the clean post-compaction onboarding doc
-skills/precompact-calibrate.md   agent skill: find YOUR harness's values, wire them in
-plugin/                          OpenCode reference integration (the only ready-made one)
-test/                            node --test, zero deps
+Requires OpenCode with directory plugin loading (your config's `plugins` list
+must include `"opencode-dir"`, or an equivalent plugins-directory entry).
+
+```bash
+./install.sh
 ```
 
-The algorithm never changes to fit a harness; the *inputs* do. That hunt —
-context limit, usable window, token-series source, manual-compaction trigger,
-hook point — is what `skills/precompact-calibrate.md` walks an agent through,
-value by value, with a "found where, when" receipt for each.
+That copies `plugin/server.ts` + `math.js` into
+`~/.config/opencode/plugins/graceful-compaction/` and seeds the config file
+from the example if it does not exist. The config watcher loads it — no
+restart needed. Verify from any session:
 
-## The three dials
+```
+/graceful-compaction status
+```
 
-| dial | you are adjusting… | default |
+prints the live dials plus this session's current projection and whether the
+trigger is armed. Tune it in-session:
+
+```
+/graceful-compaction set volatility=1.5 lookahead=2 buffer_mode=percent buffer_percent=3
+```
+
+Environment overrides: `OPENCODE_PLUGINS_DIR` (plugin destination root),
+`OPENCODE_GRACEFUL_COMPACTION_CONFIG` (config path).
+
+Optional but recommended: install the two skills. The **summary** skill is the
+procedure the injected steer points the agent to (write the handoff doc, then
+compact); the **calibrate** skill walks an agent through finding your
+harness's real per-turn growth values and wiring the dials to them.
+
+Uninstall: `./uninstall.sh` — removes the plugin only. Your config and handoff
+documents are data, not code, and stay in place.
+
+## Roadmap: other harnesses
+
+The core algorithm (`math.js`) and the handoff procedure are harness-agnostic.
+A harness integration is ~120 lines around three touch points:
+
+| touch point | OpenCode today | what an adapter needs |
 |---|---|---|
-| `buffer` (`tokens` ↔ `percent` toggle) | unconditional slack under the wall | 4096 tok |
-| `volatility` | how nervous the estimate gets about spiky turns (σ multiplier) | 1.0 |
-| `lookahead` | how many turns ahead you get warned — runway to pick a clean checkpoint | 1.0 |
+| idle/turn signal | event stream (`idle`) | any turn-completion hook (e.g. Claude Code `Stop`) |
+| per-turn token series | `session.context()` + model limits | transcript/usage API |
+| inject one prompt | `session.prompt` with `delivery: queue` | steer or command the agent |
+| (optional) slash command | `ctx.command.transform` | harness command surface |
 
-Safety dials: `min_ctx`, `horizon_turns`, `window_margin`,
-`window_overrides`, `default_window`, `rearm_hours`, `enabled`.
+Claude Code and Codex adapters are planned; until then, `math.js`, the skills,
+and the knob-ui are usable standalone on any harness that can report per-turn
+token usage.
 
-## Knob playground
+## Tests
 
-```sh
-python3 -m http.server 8777      # from this repo root
-# open http://localhost:8777/knob-ui/
+```bash
+npm test        # node --test test/math.test.js — pure math, zero dependencies
 ```
 
-Paste a real context series (or use the demo buttons), drag the dials, watch
-`proj` vs the window and the "turns of runway left" readout, then copy the
-JSON config or the `/precompact set …` line. Tune against real sessions
-before you ever let it steer you.
+## License
 
-## OpenCode quickstart
-
-```sh
-./install.sh                     # copies plugin + algorithm into the plugins dir
-```
-
-No restart — OpenCode reloads plugins on save. In any session:
-
-```
-/precompact status
-/precompact set volatility=1.5 lookahead=2 buffer_mode=percent buffer_percent=3
-```
-
-The injected steer tells the agent to run `skills/pre-compaction-summary.md`
-and then self-trigger: `opencode api post /api/session/<sid>/compact`.
-Undo: `./uninstall.sh`.
-
-## Integrating another harness
-
-There is one ready-made integration (OpenCode, `plugin/`). For everything
-else, run the calibrate skill against your harness — it produces a filled
-config + `INTEGRATION.md`. Starting points (a map, not a warranty — confirm
-each cell on your install, and date the confirmation):
-
-| harness | window source | turn-usage source | manual compaction | boundary hook |
-|---|---|---|---|---|
-| OpenCode | config `limit.context` | session message tokens (input+cache.read) | `opencode api post /api/session/<sid>/compact` | `session.idle` events (this repo's plugin) |
-| Claude Code | model context per model | stream-json `result` usage / transcript | `/compact` (human keypress) | Stop / PreCompact hooks |
-| Codex CLI | model config | session rollout json | `/compact` | pair with its auto-compact limit, don't fight it |
-| Gemini CLI | model limit | chat history | `/compress` | raise its compression threshold past your manual boundary |
-| others | vendor docs | often not persisted → poll at turn end | often human-only → steer early, hand the keypress to your human | degrade gracefully, say so |
-
-If a harness has **no programmatic compaction trigger**, the project still
-helps: it warns early enough for your human to press the slash-command
-themselves after the handoff exists. Note the degradation in INTEGRATION.md.
-
-## Verification
-
-- `npm test` — the projection math (no deps).
-- Load: your harness log must show the plugin/hook active.
-- Proof of behavior: count compactions by reason — `manual` should stop being
-  ~0. If manual stays 0 for a review cycle, the loop died silently (event
-  shapes drift upstream); the calibrate dry-run re-check is the fix.
-- Quality of handoffs: if a post-compaction session re-asks something its
-  handoff answered, the handoff failed — fix the skill template.
-
-## Safety posture
-
-- Read-only except at most one injected prompt per session per cycle.
-- Internal errors are swallowed on purpose: a measuring bug must never break
-  the host session; it surfaces as the tripwire above instead.
-- Config values are validated/clamped; garbage falls back to defaults.
-
-## Status
-
-v0.1.0 — math tested; OpenCode integration load-observed; end-to-end fires
-being collected. MIT.
-
-Attribution: built 2026-12-29 on a local-model (Qwen/Strata) OpenCode rig.
-The dial design and "own your compaction boundary" rule are Derek's; the
-compaction-accounting loop (manual-vs-auto counts) that measures it lives in
-the parent project.
+MIT — see [LICENSE](LICENSE).

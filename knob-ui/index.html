@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>precompact — knob playground</title>
+<title>graceful-compaction — knob playground</title>
 <style>
   :root { color-scheme: dark; --bg:#101418; --card:#171d24; --fg:#dbe4ec; --dim:#8a97a6; --acc:#5ec8a0; --warn:#e0b35c; --bad:#e07070; }
   body { font: 14px/1.5 ui-monospace, monospace; background:var(--bg); color:var(--fg); margin:0; padding:24px; }
@@ -27,7 +27,7 @@
 </style>
 </head>
 <body>
-<h1>precompact knob playground</h1>
+<h1>graceful-compaction knob playground</h1>
 <p class="sub">The algorithm is fixed; you are only feeling for dials. Paste a real context series (prompt tokens per turn, oldest→newest) or use the demo, move the dials, copy the config. Serve with <code>python3 -m http.server 8777</code> from the repo root, open <code>/knob-ui/</code>.</p>
 <div class="grid">
   <div class="card">
@@ -104,7 +104,7 @@ function render() {
     buffer: c.buffer, buffer_mode: c.buffer_mode, buffer_percent: c.buffer_percent,
     volatility: c.volatility, lookahead: c.lookahead, horizon_turns: c.horizon_turns,
     window_margin: c.window_margin,
-  }, null, 2) + "\n\n# or in chat:\n/precompact set buffer=" + c.buffer + " buffer_mode=" + c.buffer_mode
+  }, null, 2) + "\n\n# or in chat:\n/graceful-compaction set buffer=" + c.buffer + " buffer_mode=" + c.buffer_mode
     + " volatility=" + c.volatility + " lookahead=" + c.lookahead;
 }
 $("demo").onclick = () => { $("series").value = demo.join(", "); render(); };

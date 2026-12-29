@@ -1,4 +1,4 @@
-// opencode-precompact — proactive graceful-compaction trigger for OpenCode.
+// graceful-compaction — proactive graceful-compaction trigger for OpenCode.
 // On session idle (a turn boundary — never mid-turn) it projects context
 // growth from the session's own token series:
 //   proj = cur + lookahead * (avg(last-N deltas) + volatility * stdev) + buffer
@@ -6,15 +6,15 @@
 // write a pre-compaction handoff and self-trigger compaction via
 //   opencode api post /api/session/<sid>/compact
 // The plugin NEVER compacts, mutates, or decides for the agent beyond that
-// single injection. All tuning lives in precompact.json (see README) or the
-// /precompact chat command.
+// single injection. All tuning lives in graceful-compaction.json (see README) or the
+// /graceful-compaction chat command.
 import { homedir } from "node:os"
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { Plugin } from "@opencode/plugin"
 import { resolveConfig, projection, usableWindow } from "./math.js"
 
-const CFG_PATH = process.env.OPENCODE_PRECOMPACT_CONFIG ?? join(homedir(), ".config", "opencode", "precompact.json")
+const CFG_PATH = process.env.OPENCODE_GRACEFUL_COMPACTION_CONFIG ?? join(homedir(), ".config", "opencode", "graceful-compaction.json")
 
 const loadCfg = () => {
   try {
@@ -29,9 +29,9 @@ const saveCfg = (cfg) => {
 }
 
 const STEER = (sid: string, cur: number, proj: number, win: number) =>
-  `[precompact trigger] Projected context ${Math.round(proj / 1000)}K tokens >= ` +
+  `[graceful-compaction trigger] Projected context ${Math.round(proj / 1000)}K tokens >= ` +
   `usable window ${Math.round(win / 1000)}K (now ${Math.round(cur / 1000)}K). At this ` +
-  `checkpoint run the pre-compaction-summary procedure: (1) bank every load-bearing ` +
+  `checkpoint run the graceful-compaction-summary procedure: (1) bank every load-bearing ` +
   `fact/decision to its durable home; (2) write the session-tailored one-time ` +
   `onboarding handoff; (3) self-trigger graceful compaction: ` +
   `opencode api post /api/session/${sid}/compact ; (4) after compaction read the ` +
@@ -39,15 +39,15 @@ const STEER = (sid: string, cur: number, proj: number, win: number) =>
   `the checkpoint first or state why you defer — never compact mid-task.`
 
 export default Plugin.define({
-  id: "opencode-precompact",
+  id: "graceful-compaction",
   async setup(ctx) {
     let cfg = loadCfg()
     const fired = new Map<string, { at: number; atCtx: number }>()
 
-    // ---- /precompact chat command: the dials from inside any session ----
+    // ---- /graceful-compaction chat command: the dials from inside any session ----
     await ctx.command.transform((editor) => {
       editor.add({
-        name: "precompact",
+        name: "graceful-compaction",
         description: "status | set buffer=<n>|buffer_mode=tokens|percent|buffer_percent=<n>|volatility=<x>|lookahead=<n>|min_ctx=<n>|enabled=true|false",
         execute: async ({ sessionID, prompt }) => {
           cfg = loadCfg()
@@ -57,7 +57,7 @@ export default Plugin.define({
           if (arg === "" || arg.startsWith("status")) {
             const p = await seriesFor(ctx, sessionID)
             const proj = p ? projection(p.series, cfg, p.win) : null
-            reply = `[precompact] cfg=${CFG_PATH} enabled=${cfg.enabled} buffer=${cfg.buffer} (${cfg.buffer_mode}${cfg.buffer_mode === "percent" ? " " + cfg.buffer_percent + "%" : ""}) volatility=${cfg.volatility} lookahead=${cfg.lookahead} horizon=${cfg.horizon_turns}` +
+            reply = `[graceful-compaction] cfg=${CFG_PATH} enabled=${cfg.enabled} buffer=${cfg.buffer} (${cfg.buffer_mode}${cfg.buffer_mode === "percent" ? " " + cfg.buffer_percent + "%" : ""}) volatility=${cfg.volatility} lookahead=${cfg.lookahead} horizon=${cfg.horizon_turns}` +
               (proj?.ready ? ` | this session: cur=${Math.round(proj.cur / 1000)}K avg=${Math.round(proj.avg / 1000)}K sd=${Math.round(proj.sd / 1000)}K proj=${Math.round(proj.proj / 1000)}K window=${Math.round(p!.win / 1000)}K fire=${proj.proj >= p!.win}` : " | this session: too small/young to project")
           } else if (arg.startsWith("set ")) {
             const patch: Record<string, unknown> = {}
@@ -68,9 +68,9 @@ export default Plugin.define({
             }
             saveCfg({ ...cfg, ...patch })
             cfg = loadCfg()
-            reply = `[precompact] applied ${JSON.stringify(patch)}; now: buffer=${cfg.buffer}(${cfg.buffer_mode}) volatility=${cfg.volatility} lookahead=${cfg.lookahead}`
+            reply = `[graceful-compaction] applied ${JSON.stringify(patch)}; now: buffer=${cfg.buffer}(${cfg.buffer_mode}) volatility=${cfg.volatility} lookahead=${cfg.lookahead}`
           } else {
-            reply = `[precompact] usage: /precompact status | /precompact set buffer=6000 volatility=1.5 lookahead=2`
+            reply = `[graceful-compaction] usage: /graceful-compaction status | /graceful-compaction set buffer=6000 volatility=1.5 lookahead=2`
           }
           await ctx.session.prompt({ sessionID, text: reply, delivery: "queue" } as any)
         },

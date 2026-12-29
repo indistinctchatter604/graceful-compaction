@@ -4,11 +4,11 @@
 # plugins on save — no restart needed.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
-DEST="${OPENCODE_PLUGINS_DIR:-$HOME/.config/opencode/plugins}/precompact"
+DEST="${OPENCODE_PLUGINS_DIR:-$HOME/.config/opencode/plugins}/graceful-compaction"
 rm -rf "${DEST}.ts" 2>/dev/null || true    # remove legacy single-file form
 mkdir -p "$DEST"
 cp "$SRC/plugin/server.ts" "$DEST/server.ts"
 cp "$SRC/math.js" "$DEST/math.js"
-[ -f "$HOME/.config/opencode/precompact.json" ] || cp "$SRC/config/precompact.json.example" "$HOME/.config/opencode/precompact.json"
+[ -f "$HOME/.config/opencode/graceful-compaction.json" ] || cp "$SRC/config/graceful-compaction.json.example" "$HOME/.config/opencode/graceful-compaction.json"
 echo "installed -> $DEST"
-echo "config    -> ~/.config/opencode/precompact.json (edit dials live; /precompact status to verify)"
+echo "config    -> ~/.config/opencode/graceful-compaction.json (edit dials live; /graceful-compaction status to verify)"

@@ -1,5 +1,5 @@
 ---
-name: pre-compaction-summary
+name: graceful-compaction-summary
 description: Write a session-tailored one-time onboarding handoff at a checkpoint,
   then self-trigger compaction deliberately. Turns mid-turn auto-panic compaction
   into a well-summarized boundary you chose.
@@ -7,7 +7,7 @@ description: Write a session-tailored one-time onboarding handoff at a checkpoin
 
 # Pre-Compaction Summary — own your compaction boundary
 
-Triggered by the opencode-precompact plugin's injected prompt (or voluntarily
+Triggered by the graceful-compaction plugin's injected prompt (or voluntarily
 at any checkpoint). The injection is an instruction to you, not an action —
 you still choose the boundary.
 
