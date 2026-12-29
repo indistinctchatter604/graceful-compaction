@@ -5,7 +5,7 @@ description: Write a session-tailored one-time onboarding handoff at a checkpoin
   into a well-summarized boundary you chose.
 ---
 
-# Pre-Compaction Summary — own your compaction boundary
+# Graceful-Compaction Summary — own your compaction boundary
 
 Triggered by the graceful-compaction plugin's injected prompt (or voluntarily
 at any checkpoint). The injection is an instruction to you, not an action —
@@ -24,7 +24,18 @@ you still choose the boundary.
    - open decisions with the context needed to rule them (who owns each)
    - receipts: commands run, artifacts on disk, commits + undo paths
    - session-specific hazards (live engines, locked files, traps)
+   - stack/lane state: which engines, model lanes, GPU jobs, and background
+     children are live right now, and which ones the next you must NOT restart
+     or duplicate
+   - secrets: name the location only (password store entry, keyring, env var) —
+     never the value; the handoff is a plaintext file
+   - pointer to the session id (SID) of this session, in case the next you
+     must reference or re-trigger it
    - pointers to the journal/state rows you just wrote
+   - freshness: date-stamp every receipt. The post-compaction you should
+     trust fresh receipts (re-read, don't re-run) and re-run only ones whose
+     age exceeds their validity — re-verifying everything is how a recovered
+     session wastes half its new window
 3. **Check the boundary is legal**: at a checkpoint (commit + state row, or
    task end), NOT mid-task. If mid-task: finish the checkpoint first, or
    state in one line why you defer — deferral with a reason is compliant.
