@@ -390,6 +390,12 @@ def query(sid, a):
     elif a.last:
         sel = [r for r in recs if not kinds or r[3] in kinds][-a.last:]
         emit([(f"{r[1]} {r[3]} {r[4]}" if a.full else trim(r)) for r in sel])
+    else:
+        # mode-less query (e.g. `--kind H` alone): ALL records, kind-filtered.
+        # Post-compaction query 1 ("every prompt the human wrote") is exactly
+        # this; the onboarding steer's command must actually print something.
+        sel = [r for r in recs if not kinds or r[3] in kinds]
+        emit([(f"{r[1]} {r[3]} {r[4]}" if a.full else trim(r)) for r in sel])
     print("\n".join(out))
     return 0
 
@@ -430,7 +436,7 @@ def main():
             (args.sid,)).fetchone()[0] or 0
         print(t)
         return 0
-    if any([args.tasks, args.task, args.grep, args.since, args.at, args.last]):
+    if any([args.tasks, args.task, args.grep, args.since, args.at, args.last, args.kind]):
         return query(args.sid, args)
     n = cmd(args.sid, args.do_print)
     if args.do_print:

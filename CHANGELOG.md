@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.3 — 2026-12-30 (query-mode fix caught by dogfooding)
+
+- `--kind K` is a standalone query mode now (kind-filtered dump of the
+  whole index). Before this, `--kind H` printed NOTHING (argparse routed it
+  nowhere) — the v0.2.2 onboarding steer named a command that did not work.
+  Caught by running the two queries against a real session before shipping.
+
 ## v0.2.2 — 2026-12-30 (post-compaction onboarding, enforced)
 
 - **Onboarding steer injection**: once per compaction marker, the plugin
