@@ -4,4 +4,7 @@
 set -euo pipefail
 DEST="${OPENCODE_PLUGINS_DIR:-$HOME/.config/opencode/plugins}/graceful-compaction"
 rm -rf "$DEST"
-echo "removed $DEST — OpenCode reloads plugins automatically"
+rm -f "$HOME/.local/bin/gc-index.py"
+for SK in log summary calibrate; do rm -rf "$HOME/.config/opencode/skills/graceful-compaction-$SK"; done
+echo "removed $DEST + gc-index.py + skills — OpenCode reloads plugins automatically"
+echo "index files (~/.local/share/graceful-compaction/) and config are DATA and stay"

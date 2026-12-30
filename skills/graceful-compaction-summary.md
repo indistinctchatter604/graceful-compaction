@@ -1,54 +1,49 @@
 ---
 name: graceful-compaction-summary
-description: Write a session-tailored one-time onboarding handoff at a checkpoint,
-  then self-trigger compaction deliberately. Turns mid-turn auto-panic compaction
-  into a well-summarized boundary you chose.
+description: Trigger compaction gracefully — manual only, at a legal
+  checkpoint, with the turn-log index already built. Replaces the old
+  write-a-handoff-then-compact procedure: the index IS the handoff.
 ---
 
-# Graceful-Compaction Summary — own your compaction boundary
+# Compact-Now — manual only, index first
 
-Triggered by the graceful-compaction plugin's injected prompt (or voluntarily
-at any checkpoint). The injection is an instruction to you, not an action —
-you still choose the boundary.
+The turn-log index law (`graceful-compaction-log` skill) means a
+post-compaction handoff is **always already written**. This skill is only
+the trigger procedure — there is no narrative summary step.
 
-## Procedure
-1. **Bank first.** Every load-bearing fact, decision, or finding goes to its
-   durable home now (journal / state file / decisions log / task ledger).
-   Nothing may exist only in this context.
-2. **Write the handoff** to `handoffs/<yyyymmdd-HHMM>-<title-slug>.md`
-   tailored to THIS session, readable cold in one pass (the only doc your
-   post-compaction self reads):
-   - purpose + current phase (one plain paragraph)
-   - work state: completed / active / blocked, with absolute paths + anchors
-   - next move: the literal next 1-3 actions and the first gate/decision
-   - open decisions with the context needed to rule them (who owns each)
-   - receipts: commands run, artifacts on disk, commits + undo paths
-   - session-specific hazards (live engines, locked files, traps)
-   - stack/lane state: which engines, model lanes, GPU jobs, and background
-     children are live right now, and which ones the next you must NOT restart
-     or duplicate
-   - secrets: name the location only (password store entry, keyring, env var) —
-     never the value; the handoff is a plaintext file
-   - pointer to the session id (SID) of this session, in case the next you
-     must reference or re-trigger it
-   - pointers to the journal/state rows you just wrote
-   - freshness: date-stamp every receipt. The post-compaction you should
-     trust fresh receipts (re-read, don't re-run) and re-run only ones whose
-     age exceeds their validity — re-verifying everything is how a recovered
-     session wastes half its new window
-3. **Check the boundary is legal**: at a checkpoint (commit + state row, or
+## Procedure (when the graceful-compaction steer fires, or voluntarily at a checkpoint)
+
+1. **Check the boundary is legal**: at a checkpoint (commit + state row,
    task end), NOT mid-task. If mid-task: finish the checkpoint first, or
    state in one line why you defer — deferral with a reason is compliant.
-4. **Self-trigger** (only after 1-3): `opencode api post /api/session/<SID>/compact`
-   (SID is in the injected prompt). This lands as a `manual` compaction.
-5. **After compaction, next turn**: read the handoff ONCE, verify every
-   banked fact is recoverable, continue, and note the read in your journal.
+2. **Bank first.** Load-bearing facts, decisions, findings → durable homes
+   (journal / decisions log / state file). The index is the map; these are
+   the territories.
+3. **Verify the index is complete**: the last turn you took has its lines
+   (human prompts verbatim + your steps + any COMPLETE marks). If a turn
+   was missed, write its lines NOW from the log while it is still in
+   context — never "summarize from memory" afterward.
+4. **Trigger manually**: `opencode api post /api/session/<SID>/compact`
+   (SID in the steer). This lands as reason `manual`. Between turns only.
+5. **After compaction, next turn**: read the index ONCE (it is chronological
+   and one line per data point — the whole session is one pass), verify
+   banked facts are recoverable, continue, note the read in your journal.
+
+## The FAIL law
+
+- **Automatic compaction (reason `auto`) is a FAILURE**: it means
+  `"compaction": { "auto": false }` is not set in opencode.json. Fix the
+  config the moment you notice; record the FAIL.
+- **Overflow compaction (reason `overflow`) is a FAILURE**: the watchdog
+  projected too little/too late. Record it, re-check dials
+  (`/graceful-compaction status`), re-calibrate (`graceful-compaction-calibrate`
+  skill).
+- Only reason `manual` is acceptable. Audit with the session DB (compaction
+  rows' reason values) or the harness's compact-probe equivalent.
 
 ## Never
-- Never compact before the handoff exists — one written after is fiction.
-- Never compact mid-task to save tokens.
-- Never treat the injection as approval for anything beyond this procedure.
 
-## Quality signal
-If the post-compaction session re-asks something the handoff answered, the
-handoff failed — record it and fix the template.
+- Never compact with index turns missing.
+- Never compact mid-task to save tokens.
+- Never let the harness's own compaction be the one that fires — the whole
+  point of this repo is that YOU choose the boundary.

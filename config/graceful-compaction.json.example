@@ -13,5 +13,6 @@
   },
   "default_window": 245760,
   "rearm_hours": 10,
-  "enabled": true
+  "enabled": true,
+  "index_guard": true
 }

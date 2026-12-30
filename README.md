@@ -21,12 +21,23 @@ session's token growth from outside the context, and while there is still
 headroom it injects **one** steering prompt inviting the agent to:
 
 1. bank every load-bearing fact/decision to its durable home (docs, ledger, journal),
-2. write a one-time onboarding handoff for the post-compaction agent,
-3. self-trigger compaction at a safe checkpoint (never mid-task),
-4. after compaction, read the handoff once and verify recovery.
+2. verify its **turn-log index** is complete (it is built continuously — see
+   [Turn-log index](#turn-log-index--integrity-guardrail)),
+3. self-trigger compaction at a safe checkpoint via the manual API (never
+   mid-task),
+4. after compaction, read the index once and verify recovery.
 
-The plugin **never** compacts, mutates, or decides anything beyond that single
-injection. The agent stays in charge; your harness stays in charge.
+**Manual-only law:** compaction must be triggered by the agent, between
+turns, at a legal checkpoint (reason `manual`). **Any automatic compaction
+(reason `auto`) is a FAILURE** — set `"compaction": { "auto": false }` in
+`opencode.json` (verified schema key). An `overflow` compaction is also a
+failure: it means the watchdog projection came too late. Only `manual` is
+acceptable; the session DB stores the reason, so this is auditable.
+
+The plugin **never** compacts and never decides for the agent beyond the
+injection (its one exception: maintaining the turn-log index file — an
+append-only log outside the session, never the session itself). The agent
+stays in charge; your harness stays in charge.
 
 ## Why we designed it
 
@@ -70,19 +81,55 @@ the `/graceful-compaction set …` chat command):
 | `lookahead` | how many turns of growth to project |
 | `min_ctx` | context floor below which sessions are too young to bother |
 | `rearm_hours` | minimum gap between trigger injections per session |
-| `enabled` | kill switch |
+| `enabled` | kill switch for the growth-trigger steer |
+| `index_guard` | kill switch for the turn-log index append + integrity audit (default on) |
 
-### Repo map
+## Turn-log index + integrity guardrail
+
+The post-compaction handoff is not a narrative summary written at the panic
+boundary — it is a **log index built one turn at a time**, one line per data
+point, at `~/.local/share/graceful-compaction/index-<SID>.md`.
+
+Canonical grammar (deterministic; `HH:MM:SS#k TYPE payload`, `#k` =
+per-second sequence assigned by the tool):
+
+| kind | who | payload |
+|---|---|---|
+| `H` | **automated** | human prompt, VERBATIM (newlines → ⏎) — the one thing kept in full |
+| `N` | automated | synthetic/harness injection, first 60 chars |
+| `A` | automated | `toolname k=v ... -> status` (sorted keys, fixed truncation) |
+| `T` | agent | `task/intent=<slug>_for_<reason>` — one block per intent |
+| `D` | agent | decision + reason, one line, at the moment it is made |
+| `C` | agent | `COMPLETE <what + where it landed (paths/SHAs)>` |
+
+Division of labor: `bin/gc-index.py` parses the session DB (read-only) and
+appends H/N/A mechanically at every idle — verbatim capture and timestamps
+cannot be forgotten. The agent's only duty is the semantic layer — `T` when
+intent changes, `D` per decision, `C` on completion — via
+`gc-index.py <SID> --agent T|D|C "<line>"` (grammar-validated, collision-free
+sequences). Tool deliverables are never stored: the timestamp is a search key
+into the log, or the step is re-run.
+
+The guardrail is **outside the context** (the agent can forget; arithmetic
+cannot): at each idle the plugin appends mechanical lines then runs
+`--check` — FAIL = a human prompt or tool call missing from the index or a
+malformed line (compaction is refused until repaired); WARN = actions with
+zero T/D/C lines (a once-per-session nudge to record intent). Kill switch:
+`"index_guard": false` (independent of `enabled`).
+
+## Repo map
 
 ```
-plugin/server.ts                     OpenCode plugin shell (~120 lines)
+plugin/server.ts                     OpenCode plugin shell (watchdog + index guardrail)
 math.js                              pure projection + config resolution (tested)
+bin/gc-index.py                      deterministic index builder + integrity audit (stdlib only)
 config/graceful-compaction.json.example   the dials
-skills/graceful-compaction-summary.md     agent skill: the handoff procedure the steer invokes
+skills/graceful-compaction-log.md         agent skill: the per-act index law (T/D/C)
+skills/graceful-compaction-summary.md     agent skill: compact-now (manual-only, FAIL law)
 skills/graceful-compaction-calibrate.md   agent skill: calibrate the dials to your harness
 knob-ui/index.html                   browser playground for the projection math
 test/math.test.js                    node --test, no dependencies
-install.sh / uninstall.sh            OpenCode integration
+install.sh / uninstall.sh            OpenCode integration (+ gc-index.py + skills)
 ```
 
 ## Install (OpenCode)

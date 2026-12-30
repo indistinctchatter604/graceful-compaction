@@ -35,6 +35,7 @@ export function resolveConfig(raw) {
   c.default_window = clamp(c.default_window, 32_768, 4_000_000, DEFAULTS.default_window)
   c.rearm_hours = clamp(c.rearm_hours, 0.25, 720, DEFAULTS.rearm_hours)
   c.enabled = c.enabled !== false
+  c.index_guard = c.index_guard !== false // index append+audit at idle (independent kill switch)
   if (typeof c.window_overrides !== "object" || c.window_overrides === null)
     c.window_overrides = {}
   return c
