@@ -90,6 +90,8 @@ The post-compaction handoff is not a narrative summary written at the panic
 boundary — it is a **log index built one turn at a time**, one line per data
 point, at `~/.local/share/graceful-compaction/index-<SID>.md`.
 
+Enforced: once per compaction marker the plugin injects one steer naming exactly these two queries — `--kind H` (every prompt the human wrote) and `--tasks` (T-blocks without a C line = unfinished work). Kill switch: `onboard` (default true).
+
 Onboarding after compaction is a **query, not a read**: `--tasks` prints the
 task-block map; `--task SLUG` / `--grep PAT` / `--since HH:MM[+N]` / `--at
 HH:MM:SS` drill into it. Trimming (H→80ch, A→name+status) is lossless BY LAW:

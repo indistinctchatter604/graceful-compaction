@@ -1,6 +1,6 @@
 {
   "name": "graceful-compaction",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Proactive graceful-compaction trigger plugin for OpenCode: projects context growth and steers the agent to write a handoff and self-trigger compaction before the harness panics.",

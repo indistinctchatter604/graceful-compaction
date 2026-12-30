@@ -83,6 +83,12 @@ export default Plugin.define({
     let cfg = loadCfg()
     const fired = new Map<string, { at: number; atCtx: number }>()
     const warned = new Set<string>()
+    // Post-compaction onboarding: sid -> compaction-marker time already
+    // handled. Once per marker. Enforced OUTSIDE the context: config-file
+    // instructions get rationalized away; an injected steer cannot be
+    // unseen. (Derek 2026-12-30: "if it isn't working for you it won't
+    // work for anyone else".)
+    const onboarded = new Map<string, number>()
 
     // ---- /graceful-compaction chat command: the dials from inside any session ----
     await ctx.command.transform((editor) => {
@@ -93,7 +99,7 @@ export default Plugin.define({
           cfg = loadCfg()
           const arg = String(prompt?.text ?? "").trim()
           let reply: string
-          const KNOWN = ["buffer", "buffer_mode", "buffer_percent", "volatility", "lookahead", "min_ctx", "horizon_turns", "window_margin", "default_window", "rearm_hours", "enabled", "index_guard"]
+          const KNOWN = ["buffer", "buffer_mode", "buffer_percent", "volatility", "lookahead", "min_ctx", "horizon_turns", "window_margin", "default_window", "rearm_hours", "enabled", "index_guard", "onboard"]
           if (arg === "" || arg.startsWith("status")) {
             const p = await seriesFor(ctx, sessionID)
             const proj = p ? projection(p.series, cfg, p.win) : null
@@ -144,8 +150,10 @@ export default Plugin.define({
       const isTurnEnd = (t: string) =>
         /^session\.execution\.(succeeded|failed|completed|ended)$/.test(t) ||
         t.includes("idle")
+      const isEnqueue = (t: string) => t === "session.inbox.enqueued"
       for await (const ev of ctx.event.subscribe({ signal: controller.signal })) {
-        if (!isTurnEnd(String((ev as any).type ?? ""))) continue
+        const etype = String((ev as any).type ?? "")
+        if (!isTurnEnd(etype) && !isEnqueue(etype)) continue
         const sid = String(
           (ev as any).sessionID ??
             (ev as any).properties?.sessionID ??
@@ -155,6 +163,33 @@ export default Plugin.define({
         if (!sid) continue
         try {
           cfg = loadCfg() // hot-tuned: file edits take effect immediately
+          // Post-compaction onboarding: the message API HIDES compaction
+          // markers (observed v2.6.7) — gc-index.py sees them in the DB.
+          // Fire once per marker, on the first message ENQUEUED after it:
+          // the steer lands in the same turn that would otherwise be the
+          // amnesic one. Minimum viable recovery, per Derek: every prompt
+          // the human wrote (H lines) + every task not marked complete
+          // (T blocks without C).
+          if (cfg.onboard) {
+            const r = await idx(sid, ["--compacted"])
+            const ct = r.code === 0 ? Number(r.out) || 0 : 0
+            if (ct > (onboarded.get(sid) ?? 0)) {
+              onboarded.set(sid, ct)
+              await (ctx.session as any).prompt({
+                sessionID: sid,
+                text:
+                  `[graceful-compaction onboarding] A compaction landed this session (${new Date(ct).toISOString()}). ` +
+                  `BEFORE anything else, parse the turn-log index (~/.local/share/graceful-compaction/index-${sid}.md) — exactly two queries: ` +
+                  `(1) every prompt the human wrote: python3 ~/.local/bin/gc-index.py ${sid} --kind H --full ; ` +
+                  `(2) every unfinished task: python3 ~/.local/bin/gc-index.py ${sid} --tasks — a T block with no C line is still open work. ` +
+                  `This plugin kept the index current at every turn-end; the index IS the handoff. ` +
+                  `Do NOT re-derive state from databases, engine logs, or re-running experiments.`,
+                delivery: "steer",
+              } as any)
+              watchdogLog(`onboard injected sid=${sid} compaction@${ct}`)
+            }
+          }
+          if (!isTurnEnd(etype)) continue // enqueue events do onboarding only
           // Index guardrail (runs even when the watchdog trigger is disabled):
           // append this turn's mechanical lines, so the index is never behind.
           let guard: { code: number; out: string } | null = null

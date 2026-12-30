@@ -399,6 +399,8 @@ def main():
     ap.add_argument("sid")
     ap.add_argument("--print", dest="do_print", action="store_true")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--compacted", action="store_true",
+                    help="print epoch-ms of the most recent compaction marker in the DB (0 if none) — for harness onboarding hooks")
     ap.add_argument("--agent", nargs=2, metavar=("KIND", "TEXT"),
                     help="append a semantic line: T (task/intent=...), D (decision+reason), C (COMPLETE ...)")
     ap.add_argument("--tasks", action="store_true", help="task-block map (read this first)")
@@ -420,6 +422,14 @@ def main():
         return agent_line(args.sid, kind, args.agent[1])
     if args.check:
         return check(args.sid)
+    if args.compacted:
+        db = open_db()
+        t = db.execute(
+            "select max(time_created) from session_message "
+            "where session_id=? and type='compaction'",
+            (args.sid,)).fetchone()[0] or 0
+        print(t)
+        return 0
     if any([args.tasks, args.task, args.grep, args.since, args.at, args.last]):
         return query(args.sid, args)
     n = cmd(args.sid, args.do_print)

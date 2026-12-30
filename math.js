@@ -16,6 +16,7 @@ export const DEFAULTS = {
   window_overrides: {},    // { "<modelID>": <usableWindowTokens> }
   default_window: 245760,  // last-resort usable window
   rearm_hours: 10,         // max nag interval per session per compaction cycle
+  onboard: true,           // inject the two-query post-compaction recovery steer (independent kill switch)
   enabled: true,
 }
 
@@ -36,6 +37,7 @@ export function resolveConfig(raw) {
   c.rearm_hours = clamp(c.rearm_hours, 0.25, 720, DEFAULTS.rearm_hours)
   c.enabled = c.enabled !== false
   c.index_guard = c.index_guard !== false // index append+audit at idle (independent kill switch)
+  c.onboard = c.onboard !== false // post-compaction two-query steer (independent kill switch)
   if (typeof c.window_overrides !== "object" || c.window_overrides === null)
     c.window_overrides = {}
   return c

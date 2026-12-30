@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.2.2 — 2026-12-30 (post-compaction onboarding, enforced)
+
+- **Onboarding steer injection**: once per compaction marker, the plugin
+  injects ONE steer naming the two recovery queries — every human prompt
+  (`--kind H`) and every unfinished task (`--tasks`: T-blocks without C).
+  Fires at the first turn-end/enqueue after the marker, so the steer lands
+  in the very turn where amnesia would otherwise be spent re-deriving.
+- Marker detection reads the session DB via new `gc-index.py --compacted`
+  (the v2.6.7 message API HIDES compaction rows — observed).
+- Config: `onboard` (default true), kill switch via
+  `/graceful-compaction set onboard=false`.
+- Rationale (deployment box): the index was written every turn, yet the
+  post-compaction agent never read it — a handoff nobody reads is not a
+  handoff. Config-file instructions are advisory; an injected steer is
+  in-context evidence.
+
 ## v0.2.1 — 2026-12-30 (liveness + honesty)
 
 - **FIX: the watchdog had never fired on OpenCode v2.6.7.** The event filter
