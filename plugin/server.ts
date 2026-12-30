@@ -1,6 +1,9 @@
 // graceful-compaction — proactive graceful-compaction trigger for OpenCode.
-// On session idle (a turn boundary — never mid-turn) it projects context
-// growth from the session's own token series:
+// At each turn completion (never mid-turn) it projects context growth from
+// the session's own token series. Turn-completion signal by build: OpenCode
+// v2.6+ emits `session.execution.succeeded/failed`; older builds `*idle*`.
+// (Observed 2026-12-30, v2.6.7: an idle-only filter matched NOTHING — the
+// whole watchdog never fired, silently. Hence explicit names + watchdog.log.)
 //   proj = cur + lookahead * (avg(last-N deltas) + volatility * stdev) + buffer
 // When proj >= usable window, it injects ONE prompt steering the agent to
 // write a pre-compaction handoff and self-trigger compaction via
@@ -9,7 +12,7 @@
 // single injection. All tuning lives in graceful-compaction.json (see README) or the
 // /graceful-compaction chat command.
 import { homedir } from "node:os"
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
@@ -30,6 +33,19 @@ const idx = async (sid: string, extra: string[] = []) => {
 }
 
 const CFG_PATH = process.env.OPENCODE_GRACEFUL_COMPACTION_CONFIG ?? join(homedir(), ".config", "opencode", "graceful-compaction.json")
+
+// Watchdog evidence: one line per handled turn-end, and every error. A
+// watchdog that dies silent is worse than none — the dead filter below was
+// invisible for the plugin's whole life (v2.6.7, observed 2026-12-30).
+const watchdogLog = (line: string) => {
+  try {
+    const d = join(homedir(), ".local", "share", "graceful-compaction")
+    mkdirSync(d, { recursive: true })
+    appendFileSync(join(d, "watchdog.log"), `${new Date().toISOString()} ${line}\n`)
+  } catch {
+    // evidence is best-effort; never break the host
+  }
+}
 
 const loadCfg = () => {
   try {
@@ -121,11 +137,21 @@ export default Plugin.define({
 
     const controller = new AbortController()
     void (async () => {
-      // unfiltered subscribe + name filter: if the idle event type name ever
-      // shifts, we still fire instead of silently never running
+      // Turn-completion vocabulary, observed live on v2.6.7 via
+      // `opencode api get /api/event` (2026-12-30): a turn ends with
+      // session.execution.succeeded/failed; session.step.ended fires many
+      // times per turn (do NOT match it); legacy builds emit *idle*.
+      const isTurnEnd = (t: string) =>
+        /^session\.execution\.(succeeded|failed|completed|ended)$/.test(t) ||
+        t.includes("idle")
       for await (const ev of ctx.event.subscribe({ signal: controller.signal })) {
-        if (!String((ev as any).type ?? "").includes("idle")) continue
-        const sid = String((ev as any).sessionID ?? (ev as any).properties?.sessionID ?? "")
+        if (!isTurnEnd(String((ev as any).type ?? ""))) continue
+        const sid = String(
+          (ev as any).sessionID ??
+            (ev as any).properties?.sessionID ??
+            (ev as any).data?.sessionID ??
+            "",
+        )
         if (!sid) continue
         try {
           cfg = loadCfg() // hot-tuned: file edits take effect immediately
@@ -135,6 +161,7 @@ export default Plugin.define({
           if (cfg.index_guard) {
             await idx(sid)
             guard = await idx(sid, ["--check"])
+            watchdogLog(`turn-end sid=${sid} guard(${guard.code})=${guard.out}`)
             // routine enforcement of the semantic layer: one nudge per session
             // while it is missing, re-armed once agent lines appear again
             if (guard.code === 0 && guard.out.includes("WARN") && !warned.has(sid)) {
@@ -160,9 +187,11 @@ export default Plugin.define({
             if (fired.size > 500) fired.clear()
             await (ctx.session as any).prompt({ sessionID: sid, text: STEER(sid, p.cur, p.proj, win, guard) })
           }
-        } catch {
-          // measuring must never break the host; failure surfaces in review
-          // as a missing graceful-compaction count, not a crash
+        } catch (e: any) {
+          // measuring must never break the host — but it must never vanish
+          // either: the silent catch hid a dead event filter for the whole
+          // life of the plugin (v2.6.7, observed 2026-12-30).
+          watchdogLog(`handler error: ${e?.message ?? e}`)
         }
       }
     })()

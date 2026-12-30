@@ -61,7 +61,7 @@ must never break the host).
 
 ## How it works
 
-At every **session idle event** (a turn boundary — never mid-turn):
+At every **turn-completion event** (v2.6.7: `session.execution.succeeded/failed`; legacy builds: `*idle*` — never mid-turn):
 
 1. Read the session's assistant-message token series (`input + cache_read` per
    turn) and the model's context limit.
@@ -181,7 +181,7 @@ A harness integration is ~120 lines around three touch points:
 
 | touch point | OpenCode today | what an adapter needs |
 |---|---|---|
-| idle/turn signal | event stream (`idle`) | any turn-completion hook (e.g. Claude Code `Stop`) |
+| idle/turn signal | event stream (`session.execution.succeeded/failed` on v2.6.7; legacy `*idle*`) | any turn-completion hook (e.g. Claude Code `Stop`) |
 | per-turn token series | `session.context()` + model limits | transcript/usage API |
 | inject one prompt | `session.prompt` with `delivery: queue` | steer or command the agent |
 | (optional) slash command | `ctx.command.transform` | harness command surface |

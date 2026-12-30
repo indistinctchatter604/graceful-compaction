@@ -54,7 +54,7 @@ find. This skill is the hunt. Record every value with where you found it
 ## Known harnesses (starting points — re-verify on your install)
 | harness | context limit | turn usage source | manual compaction | hook |
 |---|---|---|---|---|
-| OpenCode (this repo) | config `limit.context` | session message tokens (input+cache.read) | `opencode api post /api/session/<sid>/compact` | `session.idle` events (this plugin) |
+| OpenCode (this repo) | config `limit.context` | session message tokens (input+cache.read) | `opencode api post /api/session/<sid>/compact` | `session.execution.succeeded/failed` events (this plugin; v2.6.7 — legacy builds: `session.idle`) |
 | Claude Code | model context (200K-class; check your model) | stream-json `result` usage / transcript | `/compact` (human) | Stop/PreCompact hooks |
 | Codex CLI | model context in config | rollout/session json usage | `/compact` | config `model_auto_compact_bytes_limit` exists — pair with it, don't fight it |
 | Gemini CLI | model limit | chat history tokens | `/compress` | compression-threshold setting — raise it above your manual boundary |

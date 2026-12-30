@@ -1,7 +1,7 @@
 ---
 name: graceful-compaction-log
 description: The turn-log index — human prompts and tool calls are appended
-  AUTOMATICALLY by gc-index.py at every idle; YOU append one line per act
+  AUTOMATICALLY by gc-index.py at every turn boundary; YOU append one line per act
   (T intent, D decision, C complete) with the gc-index.py --agent command.
   The plugin audits integrity outside your context. This index IS the handoff.
 ---
@@ -31,7 +31,7 @@ your only duty is the semantic layer: intent, decisions, completions.
 
 ## Division of labor (the routine that makes it cheap)
 
-- **Automated for you:** at every session idle the plugin runs
+- **Automated for you:** at every turn boundary the plugin runs
   `gc-index.py <SID>` which appends the verbatim human prompts and every tool
   call, in DB order, collision-free. You never write H/N/A lines.
 - **Yours — one line per act, at the moment you think/decide/finish:**
@@ -50,7 +50,7 @@ your only duty is the semantic layer: intent, decisions, completions.
 
 ## Guardrail (integrity enforced OUTSIDE your context)
 
-- At every idle the plugin also runs `gc-index.py <SID> --check`:
+- At every turn boundary the plugin also runs `gc-index.py <SID> --check`:
   **FAIL** = a human prompt or tool call is missing from the index, or a line
   violates the grammar → fix before any compaction is allowed; the steer will
   say so.
