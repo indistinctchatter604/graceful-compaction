@@ -52,6 +52,31 @@ that repo's docs BEFORE its integration starts):
 - Codex CLI: Rust core; extension surface must be checked (config hooks vs.
   wrapping the rollout/session JSONL — probably file-level, like OpenCode's DB).
 
+## Generation law (Derek 2026-12-30: "custom skills for each agent and custom
+## log writes... I would strongly consider writing with variables if the
+## verbiage is the same")
+
+Two kinds of per-harness artifact, deliberately different:
+1. **VERBIAGE = ONE template, variables only.** The skills text (log law,
+   compact-now), the steer wording and the FAIL law read identically across
+   harnesses - so they are written ONCE (templates/ with slots:
+   {HARNESS} {SESSION_LOG} {COMPACT_CMD} {INSTRUCTION_FILE} {IDLE_BOUNDARY}
+   {LOG_TOOL}) and generated per harness by bin/gen-harness.py + a
+   per-harness variable table (configs/harness-<name>.json). Drift between
+   integrations becomes a diff of variable tables, never six divergent texts.
+2. **ADAPTERS = genuinely custom code per harness** (the verb in "log
+   WRITES"): the session reader (SQLite DB vs JSONL vs plain files vs
+   plugin events) feeding the canonical grammar, plus the injection glue.
+   SCRIPT SHAPE (orch decision 2026-12-30, Derek "your call"): ONE CLI -
+   gc-index.py stays the single entry point; adapters are modules
+   (adapters/<harness>.py) selected by the harness variable table
+   (--harness / configs). Grammar, --check, query modes and --agent are
+   NEVER forked per harness. OpenCode's reader moves to
+   adapters/opencode.py WHEN the second adapter lands (no refactor of the
+   live integration before that).
+   Each adapter lives in integrations/<harness>/, tested against that
+   harness's real log format BEFORE any wording is installed there.
+
 ## Law for every integration (non-negotiable, from the 2026-12-30 rulings)
 
 Manual-only compaction where the harness supports it; any auto/overflow
