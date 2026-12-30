@@ -25,9 +25,13 @@ the trigger procedure — there is no narrative summary step.
    context — never "summarize from memory" afterward.
 4. **Trigger manually**: `opencode api post /api/session/<SID>/compact`
    (SID in the steer). This lands as reason `manual`. Between turns only.
-5. **After compaction, next turn**: read the index ONCE (it is chronological
-   and one line per data point — the whole session is one pass), verify
-   banked facts are recoverable, continue, note the read in your journal.
+5. **After compaction, next turn**: onboard by QUERY, never by whole-file
+   read — a 10-hour session's index is tens of KB of mostly-mechanical lines.
+   Ladder: `gc-index.py <SID> --tasks` (the task map — read this first),
+   then drill: `--task <slug>`, `--grep <pat>`, `--since HH:MM[+N]`,
+   `--at HH:MM:SS` (full payload at a second). Trimming is lossless BY LAW:
+   the timestamp is the key back to detail, and the session DB behind it.
+   Verify banked facts are recoverable, continue, note the read in your journal.
 
 ## The FAIL law
 
